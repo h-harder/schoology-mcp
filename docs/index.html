@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Schoology MCP</title>
+<meta name="description" content="Connect Claude to your Schoology courses, assignments and grades through a read-only MCP server you host on Cloudflare Workers.">
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f5f5f7;
+    --surface: #ffffff;
+    --text: #1d1d1f;
+    --muted: #6e6e73;
+    --line: rgba(0, 0, 0, 0.08);
+    --accent: #0066cc;
+    --accent-text: #ffffff;
+    --field: #f5f5f7;
+    --chrome: rgba(245, 245, 247, 0.72);
+    --ok: #1a7f37;
+    font: 100%/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #000000;
+      --surface: #1c1c1e;
+      --text: #f5f5f7;
+      --muted: #a1a1a6;
+      --line: rgba(255, 255, 255, 0.12);
+      --accent: #2997ff;
+      --accent-text: #000000;
+      --field: #2c2c2e;
+      --chrome: rgba(0, 0, 0, 0.6);
+      --ok: #3fb950;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased; }
+
+  /* Translucent chrome: content scrolls underneath */
+  header.bar {
+    position: sticky; top: 0; z-index: 10;
+    background: var(--chrome);
+    backdrop-filter: blur(20px) saturate(180%);
+    -webkit-backdrop-filter: blur(20px) saturate(180%);
+  }
+  header.bar .in {
+    max-width: 48rem; margin: 0 auto; padding: 0.75rem 1.25rem;
+    display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+  }
+  header.bar strong { font-size: 1rem; letter-spacing: -0.01em; }
+  header.bar a { color: var(--muted); text-decoration: none; font-size: 0.875rem; letter-spacing: 0.01em; }
+  header.bar a:hover { color: var(--text); }
+
+  main { max-width: 48rem; margin: 0 auto; padding: 3rem 1.25rem 5rem; }
+
+  .hero h1 {
+    font-size: clamp(2.25rem, 6vw, 3.5rem);
+    line-height: 1.05; letter-spacing: -0.03em; font-weight: 700;
+    margin: 0 0 1rem;
+  }
+  .hero p { font-size: 1.25rem; line-height: 1.4; letter-spacing: -0.01em; color: var(--muted); margin: 0 0 2rem; max-width: 36rem; }
+
+  .note {
+    background: var(--surface); border-radius: 1rem; padding: 1rem 1.25rem;
+    color: var(--muted); font-size: 0.9375rem; margin: 0 0 3rem;
+    border: 1px solid var(--line);
+  }
+  .note b { color: var(--text); }
+
+  section.step {
+    background: var(--surface); border-radius: 1.25rem; padding: 1.75rem;
+    margin: 0 0 1rem; border: 1px solid var(--line);
+  }
+  .step h2 {
+    font-size: 1.5rem; line-height: 1.2; letter-spacing: -0.02em; margin: 0 0 0.5rem;
+    display: flex; align-items: baseline; gap: 0.75rem;
+  }
+  .step h2 .n { color: var(--accent); font-variant-numeric: tabular-nums; font-size: 1rem; font-weight: 600; letter-spacing: 0; }
+  .step p, .step li { color: var(--muted); font-size: 1rem; }
+  .step p { margin: 0 0 1rem; }
+  .step ol, .step ul { padding-left: 1.25rem; margin: 0 0 1rem; }
+  .step li { margin: 0.25rem 0; }
+  .step :last-child { margin-bottom: 0; }
+
+  code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.875em; }
+  code { background: var(--field); padding: 0.1em 0.35em; border-radius: 0.35em; color: var(--text); }
+  pre {
+    background: var(--field); color: var(--text); border-radius: 0.75rem;
+    padding: 1rem; overflow-x: auto; font-size: 0.875rem; line-height: 1.5; margin: 0 0 1rem;
+  }
+
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
+    min-height: 2.75rem; padding: 0 1.25rem; border-radius: 999px; border: 0;
+    background: var(--accent); color: var(--accent-text);
+    font: inherit; font-weight: 600; font-size: 0.9375rem; letter-spacing: 0.005em;
+    text-decoration: none; cursor: pointer;
+    transition: transform 100ms ease-out, opacity 100ms ease-out;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .btn.secondary { background: var(--field); color: var(--text); }
+  /* Feedback lives on the press, and it's instant */
+  .btn:active { transform: scale(0.97); opacity: 0.85; }
+  .btn:focus-visible, input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+  label { display: block; font-size: 0.875rem; font-weight: 600; color: var(--text); margin: 0 0 0.375rem; letter-spacing: 0.005em; }
+  .row { display: flex; gap: 0.5rem; margin: 0 0 1rem; flex-wrap: wrap; }
+  input {
+    flex: 1 1 16rem; min-height: 2.75rem; padding: 0 0.875rem;
+    border-radius: 0.75rem; border: 1px solid var(--line);
+    background: var(--field); color: var(--text); font: inherit; font-size: 0.9375rem;
+  }
+  .out {
+    background: var(--field); border-radius: 0.75rem; padding: 0.875rem 1rem;
+    word-break: break-all; min-height: 2.75rem; color: var(--text); margin: 0 0 1rem;
+  }
+  .out.empty { color: var(--muted); }
+  .status { font-size: 0.875rem; color: var(--ok); min-height: 1.3em; margin: 0; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 0.9375rem; }
+  td { padding: 0.5rem 0; border-top: 1px solid var(--line); vertical-align: top; color: var(--muted); }
+  td:first-child { padding-right: 1rem; white-space: nowrap; color: var(--text); }
+  tr:first-child td { border-top: 0; }
+
+  footer { color: var(--muted); font-size: 0.8125rem; text-align: center; padding: 0 1.25rem 3rem; }
+  footer a { color: inherit; }
+  a { color: var(--accent); }
+
+  @media (prefers-reduced-motion: reduce) {
+    .btn { transition: opacity 150ms ease; }
+    .btn:active { transform: none; }
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    header.bar { background: var(--bg); backdrop-filter: none; -webkit-backdrop-filter: none; }
+  }
+  @media (prefers-contrast: more) {
+    section.step, .note, input { border-color: var(--text); }
+    header.bar { background: var(--bg); backdrop-filter: none; -webkit-backdrop-filter: none; border-bottom: 1px solid var(--text); }
+  }
+</style>
+</head>
+<body>
+<header class="bar"><div class="in">
+  <strong>Schoology MCP</strong>
+  <a href="https://github.com/h-harder/schoology-mcp">Source on GitHub</a>
+</div></header>
+
+<main>
+  <div class="hero">
+    <h1>Your Schoology, in Claude.</h1>
+    <p>Ask what's due this week, check your grades, or catch up on course posts. A read-only MCP server that you host yourself, for free.</p>
+  </div>
+
+  <div class="note">
+    <b>Why the MCP URL isn't this page.</b> GitHub Pages only serves static files, so it can't run a server or keep your Schoology key secret. The server runs on your own Cloudflare Worker; this page walks you through it and builds the URL you paste into Claude.
+  </div>
+
+  <section class="step">
+    <h2><span class="n">1</span> Get a Schoology API key</h2>
+    <ol>
+      <li>Sign in to Schoology, then open <code>https://<i>your-school</i>.schoology.com/api</code>.</li>
+      <li>Request or reveal your <b>Consumer Key</b> and <b>Consumer Secret</b>.</li>
+    </ol>
+    <p>The key reads your account as you. If your school has turned off API keys for students, ask your Schoology admin.</p>
+  </section>
+
+  <section class="step">
+    <h2><span class="n">2</span> Make an MCP secret</h2>
+    <p>This random string protects your server. Anyone with your full MCP URL can read your Schoology data, so keep it private.</p>
+    <div class="row">
+      <input id="secret" class="mono" aria-label="MCP secret" placeholder="Click Generate" autocomplete="off" spellcheck="false">
+      <button class="btn secondary" id="gen" type="button">Generate</button>
+    </div>
+    <p>It's made in your browser and never leaves it.</p>
+  </section>
+
+  <section class="step">
+    <h2><span class="n">3</span> Deploy the Worker</h2>
+    <p>One click with a free Cloudflare account. When asked, enter your Consumer Key, Consumer Secret, and the MCP secret from step 2.</p>
+    <p><a class="btn" href="https://deploy.workers.cloudflare.com/?url=https://github.com/h-harder/schoology-mcp">Deploy to Cloudflare</a></p>
+    <p>Or from a terminal:</p>
+<pre>git clone https://github.com/h-harder/schoology-mcp
+cd schoology-mcp &amp;&amp; npm install
+npx wrangler secret put SCHOOLOGY_CONSUMER_KEY
+npx wrangler secret put SCHOOLOGY_CONSUMER_SECRET
+npx wrangler secret put MCP_SECRET
+npx wrangler deploy</pre>
+    <p>Cloudflare prints your Worker address, like <code>https://schoology-mcp.<i>you</i>.workers.dev</code>.</p>
+  </section>
+
+  <section class="step">
+    <h2><span class="n">4</span> Build your MCP URL</h2>
+    <label for="worker">Worker address</label>
+    <div class="row">
+      <input id="worker" class="mono" placeholder="https://schoology-mcp.you.workers.dev" autocomplete="off" spellcheck="false" inputmode="url">
+    </div>
+    <label for="url">MCP URL</label>
+    <div id="url" class="out mono empty" aria-live="polite">Fill in steps 2 and 4</div>
+    <div class="row">
+      <button class="btn" id="copy" type="button" disabled>Copy MCP URL</button>
+    </div>
+    <p class="status" id="status" role="status"></p>
+  </section>
+
+  <section class="step">
+    <h2><span class="n">5</span> Add it to Claude</h2>
+    <ul>
+      <li><b>Claude (web, desktop, mobile):</b> Settings → Connectors → Add custom connector. Paste the MCP URL.</li>
+      <li><b>Claude Code:</b> <code>claude mcp add --transport http schoology <i>&lt;MCP URL&gt;</i></code></li>
+    </ul>
+    <p>Then try: "What's due in the next week?"</p>
+  </section>
+
+  <section class="step">
+    <h2><span class="n">·</span> What Claude can do</h2>
+    <table>
+      <tr><td>get_upcoming_assignments</td><td>Everything due soon, across all courses</td></tr>
+      <tr><td>get_grades</td><td>Assignment, period, and final grades</td></tr>
+      <tr><td>list_courses</td><td>Your course sections</td></tr>
+      <tr><td>list_assignments / get_assignment</td><td>Assignments in a course, with details</td></tr>
+      <tr><td>list_events</td><td>Calendar events</td></tr>
+      <tr><td>list_course_updates</td><td>Course posts and announcements</td></tr>
+      <tr><td>list_course_materials</td><td>Folders, files, links, and pages</td></tr>
+      <tr><td>list_discussions</td><td>Discussion threads</td></tr>
+      <tr><td>list_messages / read_message</td><td>Your inbox</td></tr>
+      <tr><td>schoology_get</td><td>Any other read-only API path</td></tr>
+    </table>
+    <p style="margin-top:1rem">Read-only: it can't submit work, post, or send messages.</p>
+  </section>
+</main>
+
+<footer>Not affiliated with Schoology or PowerSchool. <a href="https://github.com/h-harder/schoology-mcp">Source</a></footer>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const secret = $("secret"), worker = $("worker"), out = $("url"), copy = $("copy"), status = $("status");
+
+  $("gen").addEventListener("click", () => {
+    const bytes = crypto.getRandomValues(new Uint8Array(24));
+    secret.value = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+    update();
+  });
+
+  function update() {
+    status.textContent = "";
+    let base = worker.value.trim().replace(/\/+$/, "").replace(/\/mcp.*$/, "");
+    const s = secret.value.trim();
+    if (base && !/^https?:\/\//.test(base)) base = "https://" + base;
+    const ready = base && s.length >= 16;
+    out.textContent = ready ? `${base}/mcp/${encodeURIComponent(s)}`
+      : s && s.length < 16 ? "The MCP secret needs at least 16 characters"
+      : "Fill in steps 2 and 4";
+    out.classList.toggle("empty", !ready);
+    copy.disabled = !ready;
+  }
+  secret.addEventListener("input", update);
+  worker.addEventListener("input", update);
+
+  copy.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(out.textContent);
+      status.textContent = "Copied. Keep it private.";
+    } catch {
+      getSelection().selectAllChildren(out);
+      status.textContent = "Press Ctrl+C (or ⌘C) to copy.";
+    }
+  });
+</script>
+</body>
+</html>

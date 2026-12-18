@@ -1,0 +1,5 @@
+# Your Schoology API key and secret, from https://<your-school>.schoology.com/api
+SCHOOLOGY_CONSUMER_KEY=""
+SCHOOLOGY_CONSUMER_SECRET=""
+# A long random string. It becomes part of your MCP URL: https://<worker>/mcp/<MCP_SECRET>
+MCP_SECRET=""

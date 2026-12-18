@@ -1,0 +1,13 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "schoology-mcp",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-09-01",
+  "workers_dev": true,
+  "vars": {
+    // Change this only if your district uses a different API host.
+    "SCHOOLOGY_API_BASE": "https://api.schoology.com/v1"
+  }
+  // Secrets (set with `npx wrangler secret put <NAME>`):
+  //   SCHOOLOGY_CONSUMER_KEY, SCHOOLOGY_CONSUMER_SECRET, MCP_SECRET
+}
